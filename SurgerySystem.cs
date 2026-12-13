@@ -105,6 +105,13 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     public static volatile IReadOnlySet<CharacterId> OnTables = new HashSet<CharacterId>();
 
     /// <summary>
+    /// The live surgery system (null on a multiplayer replica client).
+    /// </summary>
+    public static SurgerySystem? Current { get; private set; }
+
+    SurgeryView _cachedView = SurgeryView.Empty;
+
+    /// <summary>
     /// How often, in ticks, <see cref="OnTables"/> is refreshed (a second's thirtieth each; half a second is quick enough for a menu).
     /// </summary>
     const int PublishEvery = 15;
@@ -139,8 +146,14 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     /// <summary>
     /// The factory the mod registers.
     /// </summary>
-    public static ITickSystem Create(SystemBuildContext context) =>
-        new SurgerySystem(new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
+    public static ITickSystem Create(SystemBuildContext context)
+    {
+        var sys = new SurgerySystem(new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
+        Current = sys;
+        return sys;
+    }
+
+    internal SurgeryView PublishView() => _cachedView;
 
     /// <summary>
     /// Registers the row's act-out with this system.
@@ -185,18 +198,19 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     {
         foreach (var command in commands)
         {
-            if (command is SurgeryOrder order) Begin(world, order);
-            if (command is LieOnTable lie) SendToTables(world, lie);
+            if (command is SurgeryOrder order && MpBridge.TrySeatOf(world, order) is { } seat) Begin(world, order, seat);
+            if (command is LieOnTable lie && MpBridge.TrySeatOf(world, lie) is { } lieSeat) SendToTables(world, lie, lieSeat);
         }
     }
 
     /// <summary>
     /// The test row: each character gets the game's own bed order for the nearest of the mod's tables within 200 units.
     /// </summary>
-    static void SendToTables(World world, LieOnTable lie)
+    static void SendToTables(World world, LieOnTable lie, MpBridge.SeatInfo seat)
     {
         foreach (var id in lie.Characters)
         {
+            if (!MpBridge.MayControlCharacter(world, seat, id)) continue;
             if (!world.Characters.TryResolveNext(id, out int c)) continue;
             var at = world.Characters.Next[c].Position;
             var bed = world.Fixtures.All
@@ -211,10 +225,12 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     /// <summary>
     /// Gives the order to the surgeon when the patient lies on the right table; else the surgeon says why not.
     /// </summary>
-    void Begin(World world, SurgeryOrder order)
+    void Begin(World world, SurgeryOrder order, MpBridge.SeatInfo seat)
     {
         var table = world.Characters;
+        if (!MpBridge.MayControlCharacter(world, seat, order.Surgeon)) return;
         if (!table.TryResolveNext(order.Surgeon, out int s) || !table.TryResolveNext(order.Patient, out int p) || s == p) return;
+        if (table.Cold(p)?.Faction != seat.FactionIndex) return;
         if (TableOf(world, table.Cold(p)) is null)
         {
             world.Bark(order.Surgeon, table.Cold(p)!.Race?.IsRobot == true ? "A skeleton needs the Skeleton Operating Bed." : "They need to be on an Operating Table.");
@@ -342,16 +358,21 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     /// <summary>
     /// Refreshes <see cref="OnTables"/>: every living player character in a bed whose record is one of the mod's tables. Reads only.
     /// </summary>
-    static void Publish(World world)
+    void Publish(World world)
     {
         var table = world.Characters;
         var on = new HashSet<CharacterId>();
         for (int slot = 0; slot < table.HighWater; slot++)
         {
-            if (table.Cold(slot) is not { IsPlayer: true, InSomething: HeldState.Bed, InWhat: { } bedId, Medical.Dead: false }) continue;
+            if (table.Cold(slot) is not { InSomething: HeldState.Bed, InWhat: { } bedId, Medical.Dead: false } cold) continue;
+            if (!cold.IsPlayer && !MpBridge.IsHumanFaction(world, cold.Faction)) continue;
             if (world.Fixtures.Find(bedId)?.RecordId is TableRecord or SkeletonBedRecord) on.Add(table.IdOf(slot));
         }
-        if (!on.SetEquals(OnTables)) OnTables = on;
+        if (!on.SetEquals(OnTables))
+        {
+            OnTables = on;
+            _cachedView = on.Count == 0 ? SurgeryView.Empty : new SurgeryView([.. on]);
+        }
     }
 
     /// <summary>
