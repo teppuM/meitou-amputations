@@ -7,6 +7,7 @@ using Meitou.Simulation.Bodies;
 using Meitou.Simulation.Locks;
 using Meitou.Simulation.Movement;
 using Meitou.Simulation.Player;
+using Meitou.Simulation.Population;
 
 namespace OperatingTables;
 
@@ -36,7 +37,7 @@ public sealed record LieOnTable(IReadOnlyList<CharacterId> Characters) : OrderCo
 /// surgeon gains skill experience per limb, the patient toughness as for any lost limb. Another order or Stop ends it; an operation under way is
 /// not saved.
 /// </summary>
-public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskHandler
+public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, ITaskOwner, ITaskHandler
 {
     #region Setup
 
@@ -88,9 +89,15 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     readonly List<Operation> _operations = [];
 
     /// <summary>
-    /// The world's game constants and body options (for the patient's blood capacity), and the experience rules.
+    /// The world's population data (for <see cref="LimbSurgery.Amputate"/>), and the experience rules.
     /// </summary>
+    readonly PopulationData _data;
     readonly XpService _xp;
+
+    /// <summary>
+    /// Built-in Kenshi sound bank events played while operating: first-aid treatment loop for flesh, shackle-cutting loop for skeletons.
+    /// </summary>
+    const string FleshWorkSound = "Character_Medic_Start", RobotWorkSound = "Character_Unlock";
 
     /// <summary>
     /// The caption of the bar over a working surgeon (the game's task bar hook, <c>CharacterCold.ModTaskBar</c>), its fill the progress through
@@ -139,21 +146,26 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         public int Walks;
         public Vector2 Goal;
         public Vector3 Stand;
+        public SoundHandle? Sound;
     }
 
-    SurgerySystem(XpService xp) => _xp = xp;
+    SurgerySystem(PopulationData data, XpService xp)
+    {
+        _data = data;
+        _xp = xp;
+    }
 
     /// <summary>
     /// The factory the mod registers.
     /// </summary>
     public static ITickSystem Create(SystemBuildContext context)
     {
-        var sys = new SurgerySystem(new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
+        var sys = new SurgerySystem(context.Data, new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
         Current = sys;
         return sys;
     }
 
-    internal SurgeryView PublishView() => _cachedView;
+    object? ISnapshotSource.Publish(World world) => _cachedView;
 
     /// <summary>
     /// Registers the row's act-out with this system.
@@ -198,19 +210,19 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     {
         foreach (var command in commands)
         {
-            if (command is SurgeryOrder order && MpBridge.TrySeatOf(world, order) is { } seat) Begin(world, order, seat);
-            if (command is LieOnTable lie && MpBridge.TrySeatOf(world, lie) is { } lieSeat) SendToTables(world, lie, lieSeat);
+            if (command is SurgeryOrder order && SurgeryNetwork.TrySeatOf(world, order) is { } seat) Begin(world, order, seat);
+            if (command is LieOnTable lie && SurgeryNetwork.TrySeatOf(world, lie) is { } lieSeat) SendToTables(world, lie, lieSeat);
         }
     }
 
     /// <summary>
     /// The test row: each character gets the game's own bed order for the nearest of the mod's tables within 200 units.
     /// </summary>
-    static void SendToTables(World world, LieOnTable lie, MpBridge.SeatInfo seat)
+    static void SendToTables(World world, LieOnTable lie, PlayerSeat seat)
     {
         foreach (var id in lie.Characters)
         {
-            if (!MpBridge.MayControlCharacter(world, seat, id)) continue;
+            if (!SurgeryNetwork.MayControlCharacter(world, seat, id)) continue;
             if (!world.Characters.TryResolveNext(id, out int c)) continue;
             var at = world.Characters.Next[c].Position;
             var bed = world.Fixtures.All
@@ -225,12 +237,12 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     /// <summary>
     /// Gives the order to the surgeon when the patient lies on the right table; else the surgeon says why not.
     /// </summary>
-    void Begin(World world, SurgeryOrder order, MpBridge.SeatInfo seat)
+    void Begin(World world, SurgeryOrder order, PlayerSeat seat)
     {
         var table = world.Characters;
-        if (!MpBridge.MayControlCharacter(world, seat, order.Surgeon)) return;
+        if (!SurgeryNetwork.MayControlCharacter(world, seat, order.Surgeon)) return;
         if (!table.TryResolveNext(order.Surgeon, out int s) || !table.TryResolveNext(order.Patient, out int p) || s == p) return;
-        if (table.Cold(p)?.Faction != seat.FactionIndex) return;
+        if (table.Cold(p)?.Faction != seat.Faction.Index) return;
         if (TableOf(world, table.Cold(p)) is null)
         {
             world.Bark(order.Surgeon, table.Cold(p)!.Race?.IsRobot == true ? "A skeleton needs the Skeleton Operating Bed." : "They need to be on an Operating Table.");
@@ -291,7 +303,7 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         }
 
         var surgeon = table.IdOf(slot);
-        _operations.RemoveAll(o => o.Surgeon == surgeon);
+        StopAndRemoveOperations(surgeon);
         var op = new Operation { Surgeon = surgeon, Patient = request.Target, Limbs = _startLimbs };
         _operations.Add(op);
         if (table.TryResolveNext(request.Target, out int p)) Walk(world, slot, p, op);
@@ -321,10 +333,20 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     void Drop(CharacterTable table, int slot)
     {
         var surgeon = table.IdOf(slot);
-        _operations.RemoveAll(o => o.Surgeon == surgeon);
+        StopAndRemoveOperations(surgeon);
         if (table.Cold(slot) is not { } c) return;
         if (c.ActionClip == Clip) c.ActionClip = null;
         if (c.ModTaskBar is { Text: BarCaption }) c.ModTaskBar = null;
+    }
+
+    void StopAndRemoveOperations(CharacterId surgeon)
+    {
+        for (int i = _operations.Count - 1; i >= 0; i--)
+        {
+            if (_operations[i].Surgeon != surgeon) continue;
+            _operations[i].Sound?.Stop(0.3f);
+            _operations.RemoveAt(i);
+        }
     }
 
     /// <summary>
@@ -365,7 +387,7 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         for (int slot = 0; slot < table.HighWater; slot++)
         {
             if (table.Cold(slot) is not { InSomething: HeldState.Bed, InWhat: { } bedId, Medical.Dead: false } cold) continue;
-            if (!cold.IsPlayer && !MpBridge.IsHumanFaction(world, cold.Faction)) continue;
+            if (!cold.IsPlayer && !SurgeryNetwork.IsHumanFaction(world, cold.Faction)) continue;
             if (world.Fixtures.Find(bedId)?.RecordId is TableRecord or SkeletonBedRecord) on.Add(table.IdOf(slot));
         }
         if (!on.SetEquals(OnTables))
@@ -383,6 +405,7 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         var table = world.Characters;
         if (!table.TryResolveNext(op.Surgeon, out int s))
         {
+            op.Sound?.Stop(0.3f);
             _operations.Remove(op);
             return;
         }
@@ -408,7 +431,7 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         bool walking = n.Task == (byte)CharacterTask.GoTo;
         if (InReach(n.Position, patient) && (!walking || Vector2.Distance(Flat(n.Position), Flat(patient)) <= StandOff + 3))
         {
-            StartWork(world, op, s);
+            StartWork(world, op, s, p);
             return;
         }
 
@@ -426,7 +449,7 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
     /// <summary>
     /// The walk hands over to the work: the same order, now standing with the clip.
     /// </summary>
-    void StartWork(World world, Operation op, int s)
+    void StartWork(World world, Operation op, int s, int p)
     {
         var running = world.Characters.Cold(s)!.Running;
         var request = new TaskRequest(CharacterTask.Idle, Row, running?.Source ?? TaskSource.Order) { Target = op.Patient };
@@ -443,6 +466,8 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         op.Working = true;
         op.Time = 0;
         op.Stand = world.Characters.Next[s].Position;
+        bool isRobot = world.Characters.Cold(p)?.Race?.IsRobot == true;
+        world.PostSound(isRobot ? RobotWorkSound : FleshWorkSound, op.Surgeon, out op.Sound);
     }
 
     /// <summary>
@@ -511,18 +536,27 @@ public sealed class SurgerySystem : ITickSystem, IOrderOwner, ITaskOwner, ITaskH
         if (botched) share *= BotchMultiplier;
 
         int slot = limb.Template.LimbSlot;
-        // A closed stump, as the game's own starting-health stumps are: flesh 0 with 5 already treated, nothing stunned, worn or splinted.
-        limb.Limb = LimbState.Stump;
-        limb.Replacement = null;
-        limb.Flesh = 0;
-        limb.Bandage = 5;
-        limb.Stun = 0;
-        limb.Wear = 0;
-        limb.Rig = 0;
-        medical.Blood -= share * Capacity(patient);
-        table.LimbsChanged.Enqueue((p, slot, true));
-        _xp.ToughnessFromLimbLoss(patient.Stats!, patient.Race!);
-        world.Defer(new Meitou.Simulation.Dialogue.DialogueEvent(table.IdOf(p), CharacterId.None, slot is 2 or 3 ? 70 : 71) { Tick = world.Tick + 1 });
+        float bloodLoss = share * Capacity(patient);
+        bool wasSleepingInBed = patient.InSomething == HeldState.Bed && table.Next[p].Task == (byte)CharacterTask.Sleep;
+        var savedRunning = patient.Running;
+        var how = new LimbAmputation
+        {
+            By = table.IdOf(s),
+            Cause = LimbCause.Surgery,
+            BloodLoss = bloodLoss,
+            Bleeding = 0,
+            TreatedStump = true,
+            DropLimb = true,
+            Experience = true,
+        };
+        if (!LimbSurgery.Amputate(world, _data, table.IdOf(p), slot, how)) return;
+
+        // Work around MeitouClient 0.33.0 LimbSurgery.PutDown standing up a bed-bound patient on leg loss.
+        if (wasSleepingInBed && !medical.Dead && patient.InSomething == HeldState.Bed && table.Next[p].Task != (byte)CharacterTask.Sleep)
+        {
+            table.Next[p].Task = (byte)CharacterTask.Sleep;
+            patient.Running = savedRunning;
+        }
 
         _xp.PerEvent(surgeon.Stats, surgeon.Race!, stat, SkillXpFactor);
         if (botched) world.Bark(table.IdOf(s), "Damn it. That went badly.");

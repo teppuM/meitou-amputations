@@ -1,5 +1,7 @@
 using Meitou.Modding;
 using Meitou.Simulation;
+using Meitou.Simulation.Network;
+using Meitou.Simulation.Player;
 
 namespace OperatingTables;
 
@@ -14,74 +16,60 @@ public sealed class SurgeryView(CharacterId[] onTables)
 }
 
 /// <summary>
-/// Registers Amputations' networked commands and snapshot extra on MeitouClient 0.27.1+ via <see cref="MpBridge"/>. No-op on single-player builds.
+/// Registers Amputations' networked commands, snapshot extra, and replica frame sync directly on MeitouClient 0.33.0+.
 /// </summary>
 static class SurgeryNetwork
 {
-    const string ExtraKey = "operating-tables:on-tables";
     const int MaxCharacters = 256;
 
     static SurgeryView? s_lastExtraRef;
-    static byte[]? s_lastPayload;
 
     public static void Register(ModContext context)
     {
-        if (!MpBridge.Available) return;
-
-        bool ok = true;
-        ok &= MpBridge.TryRegisterCommand<SurgeryOrder>(context, "surgery-order", WriteSurgeryOrder, ReadSurgeryOrder, AllowSurgeryOrder);
-        ok &= MpBridge.TryRegisterCommand<LieOnTable>(context, "lie-on-table", WriteLieOnTable, ReadLieOnTable, AllowLieOnTable);
-        ok &= MpBridge.TryRegisterSnapshotExtra<SurgeryView>(context, "on-tables", WriteView, ReadView);
-        if (ok)
+        context.RegisterCommand("surgery-order", new SurgeryOrderCodec(), AllowSurgeryOrder);
+        context.RegisterCommand("lie-on-table", new LieOnTableCodec(), AllowLieOnTable);
+        context.RegisterSnapshotExtra("on-tables", new SurgeryViewCodec());
+        context.AddFrame(frame =>
         {
-            MpBridge.TryRegisterSnapshotPublisher(context, "surgery-view", _ => SurgerySystem.Current?.PublishView());
-            MpBridge.TryRegisterFrameSync(context, snap =>
-            {
-                if (SurgerySystem.Current is null) SyncFromSnapshot(snap);
-            });
-            context.Log("multiplayer bridge active (2 commands + on-tables view registered)");
-        }
+            if (SurgerySystem.Current is null) SyncFromSnapshot(frame.Snapshot);
+        });
     }
 
     public static void SyncFromSnapshot(WorldSnapshot snapshot)
     {
-        if (MpBridge.ReadSnapshotExtra<SurgeryView>(snapshot) is { } extra)
-        {
-            if (ReferenceEquals(extra, s_lastExtraRef)) return;
-            SurgerySystem.OnTables = new HashSet<CharacterId>(extra.OnTables);
-            s_lastExtraRef = extra;
-            return;
-        }
-        var payload = MpBridge.FindModExtraPayload(snapshot, ExtraKey);
-        if (payload is null || ReferenceEquals(payload, s_lastPayload)) return;
-        try
-        {
-            using var ms = new MemoryStream(payload, writable: false);
-            using var br = new BinaryReader(ms);
-            var view = ReadView(br);
-            SurgerySystem.OnTables = new HashSet<CharacterId>(view.OnTables);
-            s_lastPayload = payload;
-        }
-        catch
-        {
-            // Ignore malformed payload
-        }
+        if (snapshot.Extra<SurgeryView>() is not { } extra || ReferenceEquals(extra, s_lastExtraRef)) return;
+        SurgerySystem.OnTables = new HashSet<CharacterId>(extra.OnTables);
+        s_lastExtraRef = extra;
+    }
+
+    public static bool IsHumanFaction(World world, int factionIndex) =>
+        factionIndex >= 0 && world.Players.Of(factionIndex) is { Exists: true };
+
+    public static PlayerSeat? TrySeatOf(World world, SimCommand command) =>
+        world.Players.SeatOf(command);
+
+    public static bool MayControlCharacter(World world, PlayerSeat seat, CharacterId id)
+    {
+        if (!world.Characters.TryResolveNext(id, out int slot)) return false;
+        if (world.Characters.Cold(slot) is not { } cold) return false;
+        if (cold.Faction != seat.Faction.Index) return false;
+        return seat.Id == 0 || seat.Faction.Roles.MayControl(cold.SquadId, seat.MemberKey);
     }
 
     static bool AllowSurgeryOrder(World world, SurgeryOrder order)
     {
-        if (MpBridge.TrySeatOf(world, order) is not { } seat) return false;
-        if (!MpBridge.MayControlCharacter(world, seat, order.Surgeon)) return false;
+        if (TrySeatOf(world, order) is not { } seat) return false;
+        if (!MayControlCharacter(world, seat, order.Surgeon)) return false;
         if (!world.Characters.TryResolveNext(order.Patient, out int p)) return false;
-        return world.Characters.Cold(p)?.Faction == seat.FactionIndex;
+        return world.Characters.Cold(p)?.Faction == seat.Faction.Index;
     }
 
     static bool AllowLieOnTable(World world, LieOnTable lie)
     {
         if (lie.Characters.Count == 0 || lie.Characters.Count > MaxCharacters) return false;
-        if (MpBridge.TrySeatOf(world, lie) is not { } seat) return false;
+        if (TrySeatOf(world, lie) is not { } seat) return false;
         foreach (var id in lie.Characters)
-            if (MpBridge.MayControlCharacter(world, seat, id)) return true;
+            if (MayControlCharacter(world, seat, id)) return true;
         return false;
     }
 
@@ -93,52 +81,61 @@ static class SurgeryNetwork
 
     static CharacterId ReadId(BinaryReader r) => new(r.ReadInt32(), r.ReadInt32());
 
-    static void WriteSurgeryOrder(BinaryWriter w, SurgeryOrder cmd)
+    sealed class SurgeryOrderCodec : ICommandCodec<SurgeryOrder>
     {
-        WriteId(w, cmd.Surgeon);
-        WriteId(w, cmd.Patient);
-        w.Write(cmd.Limbs);
-        w.Write(cmd.Queued);
-    }
-
-    static SurgeryOrder ReadSurgeryOrder(BinaryReader r, long tick) =>
-        new(ReadId(r), ReadId(r))
+        public void Write(BinaryWriter w, SurgeryOrder cmd)
         {
-            Tick = tick,
-            Limbs = r.ReadInt32(),
-            Queued = r.ReadBoolean(),
-        };
+            WriteId(w, cmd.Surgeon);
+            WriteId(w, cmd.Patient);
+            w.Write(cmd.Limbs);
+            w.Write(cmd.Queued);
+        }
 
-    static void WriteLieOnTable(BinaryWriter w, LieOnTable cmd)
-    {
-        int n = Math.Min(cmd.Characters.Count, MaxCharacters);
-        w.Write(n);
-        for (int i = 0; i < n; i++) WriteId(w, cmd.Characters[i]);
+        public SurgeryOrder Read(BinaryReader r, long tick) =>
+            new(ReadId(r), ReadId(r))
+            {
+                Tick = tick,
+                Limbs = r.ReadInt32(),
+                Queued = r.ReadBoolean(),
+            };
     }
 
-    static LieOnTable ReadLieOnTable(BinaryReader r, long tick)
+    sealed class LieOnTableCodec : ICommandCodec<LieOnTable>
     {
-        int n = Math.Clamp(r.ReadInt32(), 0, MaxCharacters);
-        var list = new CharacterId[n];
-        for (int i = 0; i < n; i++) list[i] = ReadId(r);
-        return new LieOnTable(list) { Tick = tick };
+        public void Write(BinaryWriter w, LieOnTable cmd)
+        {
+            int n = Math.Min(cmd.Characters.Count, MaxCharacters);
+            w.Write(n);
+            for (int i = 0; i < n; i++) WriteId(w, cmd.Characters[i]);
+        }
+
+        public LieOnTable Read(BinaryReader r, long tick)
+        {
+            int n = Math.Clamp(r.ReadInt32(), 0, MaxCharacters);
+            var list = new CharacterId[n];
+            for (int i = 0; i < n; i++) list[i] = ReadId(r);
+            return new LieOnTable(list) { Tick = tick };
+        }
     }
 
-    static void WriteView(BinaryWriter w, SurgeryView view)
+    sealed class SurgeryViewCodec : ISnapshotExtraCodec<SurgeryView>
     {
-        w.Write((byte)1);
-        int n = Math.Min(view.OnTables.Length, MaxCharacters);
-        w.Write(n);
-        for (int i = 0; i < n; i++) WriteId(w, view.OnTables[i]);
-    }
+        public void Write(BinaryWriter w, SurgeryView view)
+        {
+            w.Write((byte)1);
+            int n = Math.Min(view.OnTables.Length, MaxCharacters);
+            w.Write(n);
+            for (int i = 0; i < n; i++) WriteId(w, view.OnTables[i]);
+        }
 
-    static SurgeryView ReadView(BinaryReader r)
-    {
-        _ = r.ReadByte();
-        int n = Math.Clamp(r.ReadInt32(), 0, MaxCharacters);
-        if (n == 0) return SurgeryView.Empty;
-        var arr = new CharacterId[n];
-        for (int i = 0; i < n; i++) arr[i] = ReadId(r);
-        return new SurgeryView(arr);
+        public SurgeryView Read(BinaryReader r)
+        {
+            _ = r.ReadByte();
+            int n = Math.Clamp(r.ReadInt32(), 0, MaxCharacters);
+            if (n == 0) return SurgeryView.Empty;
+            var arr = new CharacterId[n];
+            for (int i = 0; i < n; i++) arr[i] = ReadId(r);
+            return new SurgeryView(arr);
+        }
     }
 }

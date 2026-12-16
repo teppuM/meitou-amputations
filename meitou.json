@@ -1,10 +1,10 @@
 {
   "id": "operating-tables",
-  "apiVersion": 2,
-  "version": "1.1.0",
+  "apiVersion": 10,
+  "version": "1.2.0",
   "assemblies": [
     "OperatingTables.dll"
   ],
   "entry": "OperatingTables.OperatingTablesMod",
-  "gameVersion": ">=0.22.1"
+  "gameVersion": ">=0.33.0"
 }

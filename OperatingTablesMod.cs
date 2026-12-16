@@ -14,6 +14,7 @@ public sealed class OperatingTablesMod : IMod
     /// </summary>
     public void Initialize(ModContext context)
     {
+        context.AddJobType(SurgerySystem.Row, "Amputating");
         context.AddSystem("surgery", SurgerySystem.Create, SystemAnchor.End);
         context.AddUi(new SurgeryMenu());
         SurgeryNetwork.Register(context);

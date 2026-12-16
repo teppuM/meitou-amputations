@@ -1,4 +1,5 @@
-[b]Requires MeitouClient 0.22.1 or newer ([url=https://meitou.kenshi.wiki]meitou.kenshi.wiki[/url]). The original Kenshi ignores this mod.[/b]
+[h1]Requires MeitouClient 0.33.0 or newer[/h1]
+[b]Get it at [url=https://meitou.kenshi.wiki]meitou.kenshi.wiki[/url]. The original Kenshi ignores this mod.[/b]
 
 Adds surgery: two operating tables where your surgeon removes a squad member's limb on purpose, for instance to make room for a better prosthetic.
 
