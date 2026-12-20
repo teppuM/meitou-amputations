@@ -6,40 +6,106 @@ using Meitou.Simulation.Player;
 namespace OperatingTables;
 
 /// <summary>
-/// Replicated set of characters currently lying on an Operating Table or Skeleton Operating Bed, so multiplayer clients show the "Amputate..."
-/// right-click row accurately.
+/// One living player character currently lying on an Operating Table or Skeleton Operating Bed, paired with that table's building id so both
+/// character and table right-click menus can offer "Amputate...".
 /// </summary>
-public sealed class SurgeryView(CharacterId[] onTables)
+public readonly record struct TableOccupant(CharacterId Patient, string BuildingId);
+
+/// <summary>
+/// Replicated list of characters currently lying on an Operating Table or Skeleton Operating Bed, so both single-player and multiplayer clients
+/// show the "Amputate..." right-click row accurately.
+/// </summary>
+public sealed class SurgeryView(TableOccupant[] occupants)
 {
     public static readonly SurgeryView Empty = new([]);
-    public CharacterId[] OnTables { get; } = onTables;
+    public TableOccupant[] Occupants { get; } = occupants;
 }
 
 /// <summary>
-/// Registers Amputations' networked commands, snapshot extra, and replica frame sync directly on MeitouClient 0.33.0+.
+/// Snapshot-side patient details read by <see cref="SurgeryMenu"/> when building a character or table right-click menu.
+/// </summary>
+internal sealed record PatientInfo(CharacterId Id, string Name, int LimbBits, int Faction, string BuildingId);
+
+/// <summary>
+/// Immutable per-frame menu lookup built from <see cref="WorldSnapshot"/> for <see cref="SurgeryMenu"/>.
+/// </summary>
+internal sealed record MenuState(
+    int ViewerFaction,
+    IReadOnlyDictionary<CharacterId, PatientInfo> ByPatient,
+    IReadOnlyDictionary<string, PatientInfo> ByBuilding)
+{
+    public static readonly MenuState Empty = new(
+        -1,
+        new Dictionary<CharacterId, PatientInfo>(),
+        new Dictionary<string, PatientInfo>(StringComparer.Ordinal));
+}
+
+/// <summary>
+/// Registers Amputations' networked commands, snapshot extra, and per-frame snapshot sync directly on MeitouClient 0.33.0+.
 /// </summary>
 static class SurgeryNetwork
 {
     const int MaxCharacters = 256;
+    static readonly HashSet<CharacterId> EmptySet = [];
 
     static SurgeryView? s_lastExtraRef;
+    static long s_lastTick = -1;
+    static int s_lastViewerFaction = -2;
+
+    public static volatile MenuState State = MenuState.Empty;
 
     public static void Register(ModContext context)
     {
         context.RegisterCommand("surgery-order", new SurgeryOrderCodec(), AllowSurgeryOrder);
         context.RegisterCommand("lie-on-table", new LieOnTableCodec(), AllowLieOnTable);
         context.RegisterSnapshotExtra("on-tables", new SurgeryViewCodec());
-        context.AddFrame(frame =>
-        {
-            if (SurgerySystem.Current is null) SyncFromSnapshot(frame.Snapshot);
-        });
+        context.AddFrame(frame => SyncFromSnapshot(frame.Snapshot));
     }
 
     public static void SyncFromSnapshot(WorldSnapshot snapshot)
     {
-        if (snapshot.Extra<SurgeryView>() is not { } extra || ReferenceEquals(extra, s_lastExtraRef)) return;
-        SurgerySystem.OnTables = new HashSet<CharacterId>(extra.OnTables);
+        var extra = snapshot.Extra<SurgeryView>();
+        int viewerFaction = snapshot.Viewer.Faction;
+        if (extra is null || extra.Occupants.Length == 0)
+        {
+            if (!ReferenceEquals(State, MenuState.Empty))
+            {
+                State = MenuState.Empty;
+                SurgerySystem.OnTables = EmptySet;
+            }
+            s_lastExtraRef = extra;
+            s_lastTick = -1;
+            s_lastViewerFaction = -2;
+            return;
+        }
+
+        if (ReferenceEquals(extra, s_lastExtraRef) && snapshot.Tick == s_lastTick && viewerFaction == s_lastViewerFaction)
+            return;
+
+        var wanted = new Dictionary<CharacterId, string>(extra.Occupants.Length);
+        foreach (var occ in extra.Occupants)
+            wanted[occ.Patient] = occ.BuildingId;
+
+        var byPatient = new Dictionary<CharacterId, PatientInfo>(wanted.Count);
+        var byBuilding = new Dictionary<string, PatientInfo>(wanted.Count, StringComparer.Ordinal);
+        var onTables = new HashSet<CharacterId>(wanted.Count);
+
+        foreach (var ch in snapshot.Characters)
+        {
+            if (!wanted.TryGetValue(ch.Id, out var buildingId)) continue;
+            if (!ch.InBed || ch.Body is { Dead: true }) continue;
+            var info = new PatientInfo(ch.Id, ch.Name, ch.LimbBits, ch.Faction, buildingId);
+            byPatient[ch.Id] = info;
+            onTables.Add(ch.Id);
+            if (!string.IsNullOrEmpty(buildingId))
+                byBuilding[buildingId] = info;
+        }
+
+        State = byPatient.Count == 0 ? MenuState.Empty : new MenuState(viewerFaction, byPatient, byBuilding);
+        SurgerySystem.OnTables = onTables;
         s_lastExtraRef = extra;
+        s_lastTick = snapshot.Tick;
+        s_lastViewerFaction = viewerFaction;
     }
 
     public static bool IsHumanFaction(World world, int factionIndex) =>
@@ -120,22 +186,41 @@ static class SurgeryNetwork
 
     sealed class SurgeryViewCodec : ISnapshotExtraCodec<SurgeryView>
     {
+        const byte FormatVersion = 2;
+
         public void Write(BinaryWriter w, SurgeryView view)
         {
-            w.Write((byte)1);
-            int n = Math.Min(view.OnTables.Length, MaxCharacters);
+            w.Write(FormatVersion);
+            int n = Math.Min(view.Occupants.Length, MaxCharacters);
             w.Write(n);
-            for (int i = 0; i < n; i++) WriteId(w, view.OnTables[i]);
+            for (int i = 0; i < n; i++)
+            {
+                WriteId(w, view.Occupants[i].Patient);
+                w.Write(view.Occupants[i].BuildingId);
+            }
         }
 
         public SurgeryView Read(BinaryReader r)
         {
-            _ = r.ReadByte();
+            byte version = r.ReadByte();
             int n = Math.Clamp(r.ReadInt32(), 0, MaxCharacters);
             if (n == 0) return SurgeryView.Empty;
-            var arr = new CharacterId[n];
-            for (int i = 0; i < n; i++) arr[i] = ReadId(r);
-            return new SurgeryView(arr);
+
+            if (version == 1)
+            {
+                var arr = new TableOccupant[n];
+                for (int i = 0; i < n; i++) arr[i] = new TableOccupant(ReadId(r), "");
+                return new SurgeryView(arr);
+            }
+
+            if (version == FormatVersion)
+            {
+                var arr = new TableOccupant[n];
+                for (int i = 0; i < n; i++) arr[i] = new TableOccupant(ReadId(r), r.ReadString());
+                return new SurgeryView(arr);
+            }
+
+            return SurgeryView.Empty;
         }
     }
 }

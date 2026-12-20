@@ -5,11 +5,11 @@ using Meitou.Simulation;
 namespace OperatingTables;
 
 /// <summary>
-/// The "Amputate..." row and its menu. The row goes on the right-click menu of the player's own character lying on an Operating Table or a Skeleton
-/// Operating Bed while another character is selected (the game's right-click row hook, <c>AddCharacterMenuVerbs</c>). It opens the mod's menu in
-/// its place, drawn as the game draws its right-click menu, in the HUD's overlay slot: the patient's name, then Left Arm, Right Arm, Left Leg, Right
-/// Leg (one limb per operation). A row whose limb is gone (stumps or prosthetics) has grey text and cannot be clicked; a click elsewhere closes the
-/// menu. A row gives the first selected character other than the patient the operation.
+/// The "Amputate..." row and its menu. The row goes on the right-click menu of a living character of the viewer's faction lying on an Operating
+/// Table or a Skeleton Operating Bed, and also on that table's own right-click menu while occupied (since clicking a lying body in the world often
+/// picks the bed collision first), whenever another character is selected. It opens the mod's limb menu in the HUD's overlay slot: the patient's
+/// name, then Left Arm, Right Arm, Left Leg, Right Leg (one limb per operation). A row whose limb is gone (stumps or prosthetics) has grey text and
+/// cannot be clicked; a click elsewhere closes the menu. A row gives the first selected character other than the patient the operation.
 /// </summary>
 sealed class SurgeryMenu : IUiExtension
 {
@@ -26,17 +26,42 @@ sealed class SurgeryMenu : IUiExtension
     static readonly UiMenuVerb[] None = [];
 
     /// <summary>
-    /// The row, for the player's own living character lying on one of the mod's tables (as the surgery system last published), while a character
-    /// other than it is selected. Runs whenever the game asks for the menu, so it only reads the snapshot and the published set.
+    /// The row for either a living character of the viewer's faction lying on one of the mod's tables, or the occupied table itself, while another
+    /// character is selected. Runs whenever the game asks for the menu, so it only reads the snapshot and the published menu state.
     /// </summary>
-    static IEnumerable<UiMenuVerb> Verbs(UiMenuContext context)
+    static IEnumerable<UiMenuVerb> TargetVerbs(UiMenuTargetContext context)
     {
-        var target = context.Target;
-        if (!target.IsPlayer || !target.InBed || target.Body is { Dead: true } || !SurgerySystem.OnTables.Contains(target.Id)) return None;
-        if (!context.Selected.Any(id => id != target.Id)) return None;
+        var state = SurgeryNetwork.State;
+        switch (context.Target.Kind)
+        {
+            case UiMenuTargetKind.Character:
+            {
+                if (context.Target.Character is not { InBed: true } target || target.Body is { Dead: true }) return None;
+                if (!SameFaction(state.ViewerFaction, target.Faction, target.IsPlayer)) return None;
+                if (!state.ByPatient.ContainsKey(target.Id)) return None;
+                if (!context.Selected.Any(id => id != target.Id)) return None;
 
-        return [new UiMenuVerb(Caption, () => Show([.. context.Selected.Where(id => id != target.Id)], target, context))];
+                return [new UiMenuVerb(Caption, () => Show([.. context.Selected.Where(id => id != target.Id)], target.Id, target.Name, target.LimbBits, context))];
+            }
+
+            case UiMenuTargetKind.Building:
+            {
+                if (context.Target.Record is not (SurgerySystem.TableRecord or SurgerySystem.SkeletonBedRecord)) return None;
+                if (context.Target.Id is not { Length: > 0 } siteId) return None;
+                if (!state.ByBuilding.TryGetValue(siteId, out var patient)) return None;
+                if (state.ViewerFaction >= 0 && patient.Faction != state.ViewerFaction) return None;
+                if (!context.Selected.Any(id => id != patient.Id)) return None;
+
+                return [new UiMenuVerb(Caption, () => Show([.. context.Selected.Where(id => id != patient.Id)], patient.Id, patient.Name, patient.LimbBits, context))];
+            }
+
+            default:
+                return None;
+        }
     }
+
+    static bool SameFaction(int viewerFaction, int targetFaction, bool isPlayer) =>
+        viewerFaction >= 0 ? targetFaction == viewerFaction : isPlayer;
 
     #endregion
 
@@ -59,7 +84,7 @@ sealed class SurgeryMenu : IUiExtension
     /// An open menu: the surgeons to choose from, the patient, its name, the limbs it still has (bits as in <see cref="Rows"/>), and where the
     /// right-click menu was.
     /// </summary>
-    sealed record Open(IReadOnlyList<CharacterId> Surgeons, CharacterId Patient, string Title, int Present, Vector2 At, UiMenuContext Menu);
+    sealed record Open(IReadOnlyList<CharacterId> Surgeons, CharacterId Patient, string Title, int Present, Vector2 At, UiMenuTargetContext Menu);
 
     /// <summary>
     /// The open menu, null when closed. Set and read on the interface's thread.
@@ -72,10 +97,10 @@ sealed class SurgeryMenu : IUiExtension
     public string Id => "operating-tables";
 
     /// <summary>
-    /// Opens the menu for <paramref name="patient"/> in place of the right-click menu <paramref name="menu"/> was built for (at its cursor).
+    /// Opens the menu for <paramref name="patientId"/> in place of the right-click menu <paramref name="menu"/> was built for (at its cursor).
     /// </summary>
-    static void Show(IReadOnlyList<CharacterId> surgeons, CharacterSnapshot patient, UiMenuContext menu) =>
-        s_open = new(surgeons, patient.Id, patient.Name, Present(patient.LimbBits), menu.Cursor, menu);
+    static void Show(IReadOnlyList<CharacterId> surgeons, CharacterId patientId, string patientName, int limbBits, UiMenuTargetContext menu) =>
+        s_open = new(surgeons, patientId, patientName, Present(limbBits), menu.Cursor, menu);
 
     /// <summary>
     /// The limbs that can still be cut off: each limb slot whose state (2 bits of <paramref name="limbBits"/>) is the original (0) or crushed (3),
@@ -94,7 +119,7 @@ sealed class SurgeryMenu : IUiExtension
     /// </summary>
     public void Register(UiRegistration registration)
     {
-        registration.AddCharacterMenuVerbs(Verbs);
+        registration.AddMenuVerbs(TargetVerbs);
         string panel = registration.RegisterStyle("panel", new UiStyle
         {
             Skin = "Kenshi_FloatingPanelSkin", Background = new(0.1f, 0.09f, 0.08f, 0.94f), Text = Ink,

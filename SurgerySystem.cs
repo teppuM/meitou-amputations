@@ -112,11 +112,14 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
     public static volatile IReadOnlySet<CharacterId> OnTables = new HashSet<CharacterId>();
 
     /// <summary>
-    /// The live surgery system (null on a multiplayer replica client).
+    /// The cached snapshot extra published to single-player and multiplayer clients via <see cref="ISnapshotSource"/>.
     /// </summary>
-    public static SurgerySystem? Current { get; private set; }
-
     SurgeryView _cachedView = SurgeryView.Empty;
+
+    /// <summary>
+    /// The last tick <see cref="Publish"/> refreshed <see cref="_cachedView"/> (negative before the first publish after load).
+    /// </summary>
+    long _lastPublishTick = -PublishEvery;
 
     /// <summary>
     /// How often, in ticks, <see cref="OnTables"/> is refreshed (a second's thirtieth each; half a second is quick enough for a menu).
@@ -158,12 +161,8 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
     /// <summary>
     /// The factory the mod registers.
     /// </summary>
-    public static ITickSystem Create(SystemBuildContext context)
-    {
-        var sys = new SurgerySystem(context.Data, new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
-        Current = sys;
-        return sys;
-    }
+    public static ITickSystem Create(SystemBuildContext context) =>
+        new SurgerySystem(context.Data, new XpService(context.Data.Bodies.Constants, context.Data.BodyOptions));
 
     object? ISnapshotSource.Publish(World world) => _cachedView;
 
@@ -188,11 +187,12 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
     }
 
     /// <summary>
-    /// A character who can operate: the player's, awake, hands free, not carried or caged.
+    /// A character who can operate: a human-faction character, awake, hands free, not carried or caged.
     /// </summary>
-    static bool CanOperate(CharacterCold? s) =>
-        s is { IsPlayer: true, Medical.Incapacitated: false, Stats: not null, Race: not null } && s.Carrying.IsNone && s.CarriedBy.IsNone
-        && !s.IsImprisoned;
+    static bool CanOperate(World world, CharacterCold? s) =>
+        s is { Medical.Incapacitated: false, Stats: not null, Race: not null }
+        && (s.IsPlayer || SurgeryNetwork.IsHumanFaction(world, s.Faction))
+        && s.Carrying.IsNone && s.CarriedBy.IsNone && !s.IsImprisoned;
 
     /// <summary>
     /// The skill an operation on <paramref name="patient"/> uses: Robotics on a skeleton, First Aid (Medic) on anyone else.
@@ -261,7 +261,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
     {
         var table = world.Characters;
         if (!table.TryResolveNext(order.Target, out int p) || TableOf(world, table.Cold(p)) is null) return OrderCheck.Gone;
-        return CanOperate(table.Cold(slot)) ? OrderCheck.Run : OrderCheck.Blocked();
+        return CanOperate(world, table.Cold(slot)) ? OrderCheck.Run : OrderCheck.Blocked();
     }
 
     /// <summary>
@@ -374,26 +374,35 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
             if (k >= _operations.Count) continue;
             Step(world, _operations[k]);
         }
-        if (world.Tick % PublishEvery == 0) Publish(world);
+        if (_lastPublishTick < 0 || world.Tick - _lastPublishTick >= PublishEvery)
+        {
+            _lastPublishTick = world.Tick;
+            Publish(world);
+        }
     }
 
     /// <summary>
-    /// Refreshes <see cref="OnTables"/>: every living player character in a bed whose record is one of the mod's tables. Reads only.
+    /// Refreshes <see cref="_cachedView"/>: every living human-faction character in a bed whose record is one of the mod's tables, paired with
+    /// that table's building id. Reads only.
     /// </summary>
     void Publish(World world)
     {
         var table = world.Characters;
-        var on = new HashSet<CharacterId>();
+        var occupants = new List<TableOccupant>();
         for (int slot = 0; slot < table.HighWater; slot++)
         {
             if (table.Cold(slot) is not { InSomething: HeldState.Bed, InWhat: { } bedId, Medical.Dead: false } cold) continue;
             if (!cold.IsPlayer && !SurgeryNetwork.IsHumanFaction(world, cold.Faction)) continue;
-            if (world.Fixtures.Find(bedId)?.RecordId is TableRecord or SkeletonBedRecord) on.Add(table.IdOf(slot));
+            if (world.Fixtures.Find(bedId)?.RecordId is not (TableRecord or SkeletonBedRecord)) continue;
+            int at = bedId.IndexOf('@');
+            string buildingId = at >= 0 ? bedId[..at] : bedId;
+            occupants.Add(new TableOccupant(table.IdOf(slot), buildingId));
         }
-        if (!on.SetEquals(OnTables))
+
+        if (!occupants.SequenceEqual(_cachedView.Occupants))
         {
-            OnTables = on;
-            _cachedView = on.Count == 0 ? SurgeryView.Empty : new SurgeryView([.. on]);
+            _cachedView = occupants.Count == 0 ? SurgeryView.Empty : new SurgeryView([.. occupants]);
+            OnTables = occupants.Count == 0 ? new HashSet<CharacterId>() : new HashSet<CharacterId>(occupants.Select(o => o.Patient));
         }
     }
 
@@ -409,7 +418,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
             _operations.Remove(op);
             return;
         }
-        if (!CanOperate(table.Cold(s)) || !table.TryResolveNext(op.Patient, out int p) || TableOf(world, table.Cold(p)) is null)
+        if (!CanOperate(world, table.Cold(s)) || !table.TryResolveNext(op.Patient, out int p) || TableOf(world, table.Cold(p)) is null)
         {
             Finish(world, s);
             return;
