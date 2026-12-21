@@ -1,0 +1,58 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es_ES\n"
+
+msgid "Amputating"
+msgstr "Amputando"
+
+msgid "Amputate..."
+msgstr "Amputar..."
+
+msgid "Left Arm"
+msgstr "Brazo izquierdo"
+
+msgid "Right Arm"
+msgstr "Brazo derecho"
+
+msgid "Left Leg"
+msgstr "Pierna izquierda"
+
+msgid "Right Leg"
+msgstr "Pierna derecha"
+
+msgid "A skeleton needs the Skeleton Operating Bed."
+msgstr "Un esqueleto necesita la cama de operaciones para esqueletos."
+
+msgid "They need to be on an Operating Table."
+msgstr "Tiene que estar en una mesa de operaciones."
+
+msgid "I can't get to the table."
+msgstr "No puedo llegar a la mesa."
+
+msgid "Damn it. That went badly."
+msgstr "Maldición. Eso salió mal."
+
+msgid "Operating Table"
+msgstr "Mesa de operaciones"
+
+msgid "A table for surgery. Lie a patient on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's First Aid decides how much blood the patient loses and how often it goes wrong. Also heals like a bed."
+msgstr "Una mesa de cirugía. Acuesta a un paciente en ella, haz clic derecho sobre él con tu cirujano seleccionado y elige Amputar... para quitar extremidades. Los Primeros auxilios del cirujano determinan cuánta sangre pierde el paciente y la probabilidad de fallo. También cura como una cama."
+
+msgid "Skeleton Operating Bed"
+msgstr "Cama de operaciones para esqueletos"
+
+msgid "A repair bed for skeleton surgery. Lie a skeleton on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's Robotics decides how much oil the skeleton loses and how often it goes wrong. Repairs faster than a Skeleton Repair Bed."
+msgstr "Una cama de reparación para cirugía de esqueletos. Acuesta a un esqueleto en ella, haz clic derecho sobre él con tu cirujano seleccionado y elige Amputar... para quitar extremidades. La Robótica del cirujano determina cuánto aceite pierde el esqueleto y la probabilidad de fallo. Repara más rápido que una cama de reparación de esqueletos."
+
+msgid "Surgery"
+msgstr "Cirugía"
+
+msgid "Unlocks the Operating Table, where a surgeon can remove a patient's limbs."
+msgstr "Desbloquea la mesa de operaciones, donde un cirujano puede amputar las extremidades de un paciente."
+
+msgid "Skeleton Operating Beds"
+msgstr "Camas de operaciones para esqueletos"
+
+msgid "Unlocks the Skeleton Operating Bed, where a surgeon can remove a skeleton's limbs. It also repairs faster."
+msgstr "Desbloquea la cama de operaciones para esqueletos, donde un cirujano puede amputar las extremidades de un esqueleto. También repara más rápido."

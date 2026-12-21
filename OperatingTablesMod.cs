@@ -9,11 +9,17 @@ namespace OperatingTables;
 /// </summary>
 public sealed class OperatingTablesMod : IMod
 {
+    internal static ModContext? Context { get; private set; }
+
+    internal static string Tr(string english) => Context?.Tr(english) ?? english;
+
     /// <summary>
     /// Registers the operation system (after every standard system), the menu row and the menu.
     /// </summary>
     public void Initialize(ModContext context)
     {
+        Context = context;
+        context.AddTranslations("operating_tables");
         context.AddJobType(SurgerySystem.Row, "Amputating");
         context.AddSystem("surgery", SurgerySystem.Create, SystemAnchor.End);
         context.AddUi(new SurgeryMenu());
