@@ -24,6 +24,8 @@ Adds surgery: two operating tables where your surgeon removes a squad member's l
 [*]A skeleton has to go on the Skeleton Operating Bed and a person on the Operating Table; the surgeon tells you if the patient is on the wrong one.
 [/list]
 
+[b]Languages:[/b] English, Русский, Français, Español, 简体中文. The mod follows the language the game is set to.
+
 This mod contains code (OperatingTables.dll), as all MeitouClient code mods do. Source code and license (GPL 3.0 or later): [url=https://github.com/teppuM/meitou-amputations]github.com/teppuM/meitou-amputations[/url]
 
 [url=https://discord.gg/DVAHH2n9DR][img]https://raw.githubusercontent.com/VlcekM/MeitouClient/de994987a7360df10cb9b03fef81e37f4c032579/assets/branding/header.png[/img][/url]

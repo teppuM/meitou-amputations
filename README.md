@@ -16,6 +16,10 @@ A code and data mod for [MeitouClient](https://meitou.kenshi.wiki) 0.22.1 and ne
 
 The surgeon's First Aid (Robotics on a skeleton) decides how much blood (or oil) the patient loses: about a fifth of it for a master surgeon, about three fifths for a beginner. A beginner usually botches the job, which costs two and a half times as much and can knock the patient out; a second botched operation can kill. The surgeon gains skill experience from each operation, and the patient toughness, as from any lost limb.
 
+## Languages
+
+Works in English, Russian, French, Spanish and Simplified Chinese, following the language the game is set to.
+
 ## Install
 
 Subscribe on the Steam Workshop, or unzip the release into Kenshi's `mods` folder and switch it on in the MeitouClient launcher. The `OperatingTables` folder holds the code (`OperatingTables.dll`), its manifest (`meitou.json`), the data (`OperatingTables.mod`) and the two tables' models.
