@@ -1,5 +1,6 @@
 using System.Numerics;
 using Meitou.Game.Ui;
+using Meitou.Localisation;
 using Meitou.Simulation;
 
 namespace OperatingTables;
@@ -41,7 +42,7 @@ sealed class SurgeryMenu : IUiExtension
                 if (!state.ByPatient.ContainsKey(target.Id)) return None;
                 if (!context.Selected.Any(id => id != target.Id)) return None;
 
-                return [new UiMenuVerb(Caption, () => Show([.. context.Selected.Where(id => id != target.Id)], target.Id, target.Name, target.LimbBits, context))];
+                return [new UiMenuVerb(OperatingTablesMod.Tr(Caption), () => Show([.. context.Selected.Where(id => id != target.Id)], target.Id, target.Name, target.LimbBits, context))];
             }
 
             case UiMenuTargetKind.Building:
@@ -52,7 +53,7 @@ sealed class SurgeryMenu : IUiExtension
                 if (state.ViewerFaction >= 0 && patient.Faction != state.ViewerFaction) return None;
                 if (!context.Selected.Any(id => id != patient.Id)) return None;
 
-                return [new UiMenuVerb(Caption, () => Show([.. context.Selected.Where(id => id != patient.Id)], patient.Id, patient.Name, patient.LimbBits, context))];
+                return [new UiMenuVerb(OperatingTablesMod.Tr(Caption), () => Show([.. context.Selected.Where(id => id != patient.Id)], patient.Id, patient.Name, patient.LimbBits, context))];
             }
 
             default:
@@ -120,6 +121,7 @@ sealed class SurgeryMenu : IUiExtension
     public void Register(UiRegistration registration)
     {
         registration.AddMenuVerbs(TargetVerbs);
+        registration.AddText(FormatRecordText);
         string panel = registration.RegisterStyle("panel", new UiStyle
         {
             Skin = "Kenshi_FloatingPanelSkin", Background = new(0.1f, 0.09f, 0.08f, 0.94f), Text = Ink,
@@ -135,6 +137,30 @@ sealed class SurgeryMenu : IUiExtension
             [.. Rows.Select((_, i) => registration.Key($"row-{i}"))]);
 
         registration.Contribute(UiSlots.Overlay, frame => Build(frame, ids, new(panel, title, button, gone, backdrop, pick, close)), order: 1000);
+    }
+
+    static string? FormatRecordText(ShownTextContext ctx)
+    {
+        if (ctx.Kind != ShownTextKind.Record) return null;
+        bool isName = ctx.Field.Equals("name", StringComparison.OrdinalIgnoreCase);
+        bool isDesc = !isName && ctx.Field.Equals("description", StringComparison.OrdinalIgnoreCase);
+        if (!isName && !isDesc) return null;
+
+        string? key = (ctx.Key, isName) switch
+        {
+            ("1-OperatingTables.mod", true) => "Operating Table",
+            ("1-OperatingTables.mod", false) => "A table for surgery. Lie a patient on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's First Aid decides how much blood the patient loses and how often it goes wrong. Also heals like a bed.",
+            ("2-OperatingTables.mod", true) => "Skeleton Operating Bed",
+            ("2-OperatingTables.mod", false) => "A repair bed for skeleton surgery. Lie a skeleton on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's Robotics decides how much oil the skeleton loses and how often it goes wrong. Repairs faster than a Skeleton Repair Bed.",
+            ("3-OperatingTables.mod", true) => "Surgery",
+            ("3-OperatingTables.mod", false) => "Unlocks the Operating Table, where a surgeon can remove a patient's limbs.",
+            ("4-OperatingTables.mod", true) => "Skeleton Operating Beds",
+            ("4-OperatingTables.mod", false) => "Unlocks the Skeleton Operating Bed, where a surgeon can remove a skeleton's limbs. It also repairs faster.",
+            _ => null,
+        };
+        if (key is null) return null;
+        string translated = OperatingTablesMod.Tr(key);
+        return string.Equals(translated, key, StringComparison.Ordinal) ? null : translated;
     }
 
     /// <summary>
@@ -156,7 +182,7 @@ sealed class SurgeryMenu : IUiExtension
         if (s_open is not { } open) return new UiNode(ids.Backdrop) { Visible = false };
 
         var view = frame.Viewport;
-        float w = MathF.Max(200, view.Width * 0.125f), full = MathF.Max(64, view.Height * 0.0685185f);
+        float w = MathF.Max(250, view.Width * 0.125f), full = MathF.Max(64, view.Height * 0.0685185f);
         float titleH = full * 0.472973f, optionH = full - titleH, h = titleH + optionH * Rows.Length + 6;
         float x = Math.Clamp(open.At.X + 12, 0, Math.Max(0, view.Width - w)), y = Math.Clamp(open.At.Y, 0, Math.Max(0, view.Height - h));
 
@@ -169,7 +195,7 @@ sealed class SurgeryMenu : IUiExtension
             {
                 Placement = new(w * (1 - 2 * 0.0208333f), optionH * 0.897436f, w * 0.0208333f, titleH + i * optionH + optionH * 0.0512821f),
                 Style = available ? keys.Button : keys.Gone,
-                Text = Rows[i].Caption,
+                Text = OperatingTablesMod.Tr(Rows[i].Caption),
                 Action = keys.Pick,
                 Argument = i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Enabled = available,

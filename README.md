@@ -18,7 +18,7 @@ The surgeon's First Aid (Robotics on a skeleton) decides how much blood (or oil)
 
 ## Install
 
-Subscribe on the Steam Workshop, or unzip the release into Kenshi's `mods` folder and switch it on in the MeitouClient launcher. The `OperatingTables` folder holds the code (`OperatingTables.dll`), its manifest (`meitou.json`), the data (`OperatingTables.mod`) and the two tables' models.
+Subscribe on the Steam Workshop, or unzip the release into Kenshi's `mods` folder and switch it on in the MeitouClient launcher. The `OperatingTables` folder holds the code (`OperatingTables.dll`), its manifest (`meitou.json`), the data (`OperatingTables.mod`), the `locale` folder (Russian, French, and Spanish translations), and the two tables' models.
 
 ## Building
 

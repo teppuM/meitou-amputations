@@ -245,7 +245,9 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
         if (table.Cold(p)?.Faction != seat.Faction.Index) return;
         if (TableOf(world, table.Cold(p)) is null)
         {
-            world.Bark(order.Surgeon, table.Cold(p)!.Race?.IsRobot == true ? "A skeleton needs the Skeleton Operating Bed." : "They need to be on an Operating Table.");
+            world.Bark(order.Surgeon, OperatingTablesMod.Tr(table.Cold(p)!.Race?.IsRobot == true
+                ? "A skeleton needs the Skeleton Operating Bed."
+                : "They need to be on an Operating Table."));
             return;
         }
 
@@ -336,7 +338,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
         StopAndRemoveOperations(surgeon);
         if (table.Cold(slot) is not { } c) return;
         if (c.ActionClip == Clip) c.ActionClip = null;
-        if (c.ModTaskBar is { Text: BarCaption }) c.ModTaskBar = null;
+        if (c.ModTaskBar is { Text: var bar } && (bar == BarCaption || bar == OperatingTablesMod.Tr(BarCaption))) c.ModTaskBar = null;
     }
 
     void StopAndRemoveOperations(CharacterId surgeon)
@@ -448,7 +450,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
         if (walking && !moved) return;
         if (++op.Walks > MaxWalks)
         {
-            world.Bark(op.Surgeon, "I can't get to the table.");
+            world.Bark(op.Surgeon, OperatingTablesMod.Tr("I can't get to the table."));
             Finish(world, s);
             return;
         }
@@ -502,7 +504,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
             return;
         }
         op.Time += world.TickSeconds;
-        table.Cold(s)!.ModTaskBar = new TaskBar(BarCaption, Math.Clamp(op.Time / OperateSeconds, 0, 1));
+        table.Cold(s)!.ModTaskBar = new TaskBar(OperatingTablesMod.Tr(BarCaption), Math.Clamp(op.Time / OperateSeconds, 0, 1));
         if (op.Time < OperateSeconds) return;
         op.Time = 0;
 
@@ -568,7 +570,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
         }
 
         _xp.PerEvent(surgeon.Stats, surgeon.Race!, stat, SkillXpFactor);
-        if (botched) world.Bark(table.IdOf(s), "Damn it. That went badly.");
+        if (botched) world.Bark(table.IdOf(s), OperatingTablesMod.Tr("Damn it. That went badly."));
     }
 
     /// <summary>

@@ -1,0 +1,58 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru_RU\n"
+
+msgid "Amputating"
+msgstr "Ампутация"
+
+msgid "Amputate..."
+msgstr "Ампутировать..."
+
+msgid "Left Arm"
+msgstr "Левая рука"
+
+msgid "Right Arm"
+msgstr "Правая рука"
+
+msgid "Left Leg"
+msgstr "Левая нога"
+
+msgid "Right Leg"
+msgstr "Правая нога"
+
+msgid "A skeleton needs the Skeleton Operating Bed."
+msgstr "Для скелета нужна операционная кровать скелетов."
+
+msgid "They need to be on an Operating Table."
+msgstr "Пациент должен лежать на операционном столе."
+
+msgid "I can't get to the table."
+msgstr "Не могу подойти к столу."
+
+msgid "Damn it. That went badly."
+msgstr "Чёрт. Плохо вышло."
+
+msgid "Operating Table"
+msgstr "Операционный стол"
+
+msgid "A table for surgery. Lie a patient on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's First Aid decides how much blood the patient loses and how often it goes wrong. Also heals like a bed."
+msgstr "Стол для хирургии. Уложите на него пациента, затем зажмите правую кнопку мыши на нём, выбрав хирурга, и нажмите \"Ампутировать...\", чтобы удалить конечность. Навык первой помощи хирурга определяет потерю крови и риск ошибки. Также лечит как обычная кровать."
+
+msgid "Skeleton Operating Bed"
+msgstr "Операционная кровать скелетов"
+
+msgid "A repair bed for skeleton surgery. Lie a skeleton on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's Robotics decides how much oil the skeleton loses and how often it goes wrong. Repairs faster than a Skeleton Repair Bed."
+msgstr "Ремкровать для хирургии скелетов. Уложите на неё скелета, затем зажмите правую кнопку мыши на нём, выбрав хирурга, и нажмите \"Ампутировать...\", чтобы удалить конечность. Навык робототехники хирурга определяет потерю масла и риск ошибки. Ремонтирует быстрее обычной ремкровати скелетов."
+
+msgid "Surgery"
+msgstr "Хирургия"
+
+msgid "Unlocks the Operating Table, where a surgeon can remove a patient's limbs."
+msgstr "Открывает операционный стол, на котором хирург может удалять конечности пациента."
+
+msgid "Skeleton Operating Beds"
+msgstr "Операционные кровати скелетов"
+
+msgid "Unlocks the Skeleton Operating Bed, where a surgeon can remove a skeleton's limbs. It also repairs faster."
+msgstr "Открывает операционную кровать скелетов, на которой хирург может удалять конечности скелета. Она также быстрее ремонтирует."

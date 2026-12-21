@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <None Include="meitou.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="locale/**/*.po" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
