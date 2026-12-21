@@ -338,7 +338,7 @@ public sealed class SurgerySystem : ITickSystem, ISnapshotSource, IOrderOwner, I
         StopAndRemoveOperations(surgeon);
         if (table.Cold(slot) is not { } c) return;
         if (c.ActionClip == Clip) c.ActionClip = null;
-        if (c.ModTaskBar is { Text: BarCaption }) c.ModTaskBar = null;
+        if (c.ModTaskBar is { } bar && (bar.Text == BarCaption || bar.Text == OperatingTablesMod.Tr(BarCaption))) c.ModTaskBar = null;
     }
 
     void StopAndRemoveOperations(CharacterId surgeon)

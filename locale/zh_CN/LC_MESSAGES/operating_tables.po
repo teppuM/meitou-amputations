@@ -1,0 +1,59 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Amputating"
+msgstr "截肢中"
+
+msgid "Amputate..."
+msgstr "截肢..."
+
+msgid "Left Arm"
+msgstr "左臂"
+
+msgid "Right Arm"
+msgstr "右臂"
+
+msgid "Left Leg"
+msgstr "左腿"
+
+msgid "Right Leg"
+msgstr "右腿"
+
+msgid "A skeleton needs the Skeleton Operating Bed."
+msgstr "骨人需要使用骨人手术床。"
+
+msgid "They need to be on an Operating Table."
+msgstr "病人必须躺在手术台上。"
+
+msgid "I can't get to the table."
+msgstr "我到不了手术台。"
+
+msgid "Damn it. That went badly."
+msgstr "该死，手术搞砸了。"
+
+msgid "Operating Table"
+msgstr "手术台"
+
+msgid "A table for surgery. Lie a patient on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's First Aid decides how much blood the patient loses and how often it goes wrong. Also heals like a bed."
+msgstr "用于手术的台子。让病人躺上去，选中你的外科医生后右键点击病人，选择“截肢...”即可切除肢体。外科医生的急救技能决定病人失血多少以及失手的概率。也能像床一样疗伤。"
+
+msgid "Skeleton Operating Bed"
+msgstr "骨人手术床"
+
+msgid "A repair bed for skeleton surgery. Lie a skeleton on it, then right-click them with your surgeon selected and choose Amputate... to remove limbs. The surgeon's Robotics decides how much oil the skeleton loses and how often it goes wrong. Repairs faster than a Skeleton Repair Bed."
+msgstr "用于骨人手术的修理床。让骨人躺上去，选中你的外科医生后右键点击它，选择“截肢...”即可切除肢体。外科医生的机器人学技能决定骨人流失多少机油以及失手的概率。修理速度比骨人修理床更快。"
+
+msgid "Surgery"
+msgstr "外科手术"
+
+msgid "Unlocks the Operating Table, where a surgeon can remove a patient's limbs."
+msgstr "解锁手术台，外科医生可在上面切除病人的肢体。"
+
+msgid "Skeleton Operating Beds"
+msgstr "骨人手术床"
+
+msgid "Unlocks the Skeleton Operating Bed, where a surgeon can remove a skeleton's limbs. It also repairs faster."
+msgstr "解锁骨人手术床，外科医生可在上面切除骨人的肢体。它的修理速度也更快。"
